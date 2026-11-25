@@ -1774,8 +1774,8 @@ class MuseEngine:
             # delete_chat (default on): a kept side chat reaches every later new chat through muse's own "Recent
             # Chats" excerpt (measured: a planted code read back 2 of 2); deleted it did not (0 of 2). Also after a
             # failure or a client that went away: the prompt is in that chat already.
-            if fresh and getattr(self.cfg, "delete_chat", True):
-                self._delete_current_thread()
+            if fresh and getattr(self.cfg, "delete_chat", True) and self._delete_current_thread():
+                self._note_side_chats(account_id)
 
     # The open side chat's row in the side chat list (English UI of the headless browser)
     _ROW_MENU_JS = """(function(){
@@ -1801,6 +1801,33 @@ class MuseEngine:
     _DIALOG_GONE_JS = "!document.querySelector('[role=alertdialog],[role=dialog]')"
     _ROW_GONE_JS = "!document.querySelector('[data-testid=\"hatch-thread-row\"][aria-current=\"page\"]')"
     _SIDE_LIST_JS ="document.querySelectorAll('[data-testid=\"hatch-thread-row\"]').length > 0"
+
+    # Set by the app: (account_id, number of side chats) after each deleted chat.
+    side_chats_sink = None
+    _SIDE_COUNT_JS = "document.querySelectorAll('[data-testid=\"hatch-thread-row\"]').length"
+
+    def _note_side_chats(self, account_id) -> None:
+        """Side chats left = rows of the list without the main chat's own row (an empty list shows no row at all)."""
+        if not (self.side_chats_sink and account_id):
+            return
+        try:
+            self.side_chats_sink(account_id, max(0, int(self.page.js(self._SIDE_COUNT_JS) or 0) - 1))
+        except Exception as e:  # noqa: BLE001
+            log.warning("侧边对话计数失败 %s: %s", account_id, e)
+
+    def count_side_chats(self, cookies: dict, expires: dict | None = None, account_id: str | None = None) -> int:
+        """Open one account's main chat and count its side chats (a page that never gets ready raises, never 0)."""
+        self._close_page()
+        try:
+            page = self.ensure_page(cookies, expires, account_id=account_id)
+            page.send("Page.navigate", {"url": "https://muse.ai/"})
+            if not self._wait_ws_ready(page, timeout=20.0):
+                raise MuseGenerationError("muse.ai 主对话页面未就绪，未能统计侧边对话")
+            self._wait_js(page, self._SIDE_LIST_JS, 8.0)     # no row within 8 s: the list is empty
+            time.sleep(1.0)
+            return max(0, int(page.js(self._SIDE_COUNT_JS) or 0) - 1)
+        finally:
+            self._close_page()
 
     def _wait_js(self, p, script: str, seconds: float) -> bool:
         t_end = time.time() + seconds

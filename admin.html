@@ -1678,6 +1678,22 @@ function quotaBadge(a){
   return `<span class="badge ${cls}" title="${esc(title)}">${esc(main)}</span>${sub}`;
 }
 
+function sideChats(a){
+  const en = LANG === 'en', known = a.side_chats != null;
+  const text = (en ? 'Side chats: ' : '侧边对话：') + (known ? a.side_chats : '—');
+  const when = known ? fmtTime(a.side_chats_at) : (en ? 'not counted yet' : '尚未统计');
+  const title = (en ? 'Click to count now. Last: ' : '点击立即统计。上次：') + when;
+  return `<div style="margin-top:4px"><a href="javascript:void(0)" data-no-i18n class="badge ${!known ? 'mute' : a.side_chats ? 'warn' : 'ok'}" title="${esc(title)}" onclick="countSideChats('${a.id}', this)">${esc(text)}</a></div>`;
+}
+async function countSideChats(aid, el){
+  const en = LANG === 'en';
+  el.textContent = en ? 'Counting…' : '统计中…';
+  try{
+    const r = await api(`/admin/accounts/${aid}/side-chats`, {method:'POST'});
+    toast((en ? 'Side chats: ' : '侧边对话：') + r.side_chats, 'ok');
+  }catch(e){ toast((en ? 'Count failed: ' : '统计失败：') + e.message, 'bad'); }
+  loadPool();
+}
 async function queryQuota(aid, btn){
   if (btn){ btn.disabled = true; btn.textContent = '查询中…'; }
   try{
@@ -1772,7 +1788,7 @@ async function loadPool(){
       const miss = a.essential_ok ? '' : ' <span class="badge bad" title="缺少核心 cookie，无法生成">缺核心</span>';
       return `<tr>
         <td><b>${esc(a.label)}</b><div class="mono ellip proxy-summary" title="${esc(a.proxy?.server || '默认网络')}">${esc(a.proxy?.server || '默认网络')}</div>${proxyStatus(a)}</td>
-        <td class="mono">${esc(a.id)}</td>
+        <td class="mono">${esc(a.id)}${sideChats(a)}</td>
         <td>${badge}${miss}</td>
         <td>${expiryBadge(a)}</td>
         <td>${quotaBadge(a)}</td>

@@ -402,6 +402,13 @@ def _persist_session_cookies(acc_id: str, cookies: dict, cookies_exp: dict | Non
 engine.cookie_sink = _persist_session_cookies
 
 
+def _save_side_chats(acc_id: str, count: int) -> None:
+    store.update_account(acc_id, side_chats=int(count), side_chats_at=int(time.time()))
+
+
+engine.side_chats_sink = _save_side_chats
+
+
 def _renew_and_persist(acc_id: str, wake_vm: bool = True, force: bool = False) -> dict | None:
     """调用 /api/session 续签账号 cookie 并写回 store，返回最新账号 dict。
     近期（10分钟内）已续签且状态正常的账号直接复用，避免每次请求阻塞 2~3 秒 HTTP 往返。"""
@@ -2360,6 +2367,29 @@ def relogin(_=Depends(auth)):
 
 
 # ------------------------- 管理：额度 -------------------------
+@app.post("/admin/accounts/{aid}/side-chats")
+async def count_side_chats(aid: str, _=Depends(auth)):
+    """Open the account's main chat and count its side chats now (409 while the account is in use)."""
+    if not (store.get_account(aid) or {}).get("cookies"):
+        raise HTTPException(404, "账号不存在或没有 cookie")
+
+    def _run():
+        with GEN_LOCK, _account_operation(aid):
+            engine.start()
+            acc = _renew_and_persist(aid) or store.get_account(aid)
+            n = engine.count_side_chats(acc["cookies"], acc.get("cookies_exp"), account_id=aid)
+            _save_side_chats(aid, n)
+            return {"ok": True, "side_chats": n}
+
+    try:
+        return await asyncio.to_thread(_run)
+    except MuseAuthError as exc:
+        store.mark(aid, False, str(exc)[:200])
+        raise HTTPException(401, str(exc)) from exc
+    except MuseGenerationError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
 class ResetReq(BaseModel):
     name: str = ""
     dry: bool = False
@@ -2386,6 +2416,7 @@ async def reset_account(aid: str, req: ResetReq, _=Depends(auth)):
             if not req.dry:
                 log.warning("账号 %s 已重置 Muse（聊天/文件/空间/任务已永久删除）", aid)
                 _renew_and_persist(aid, force=True)      # the reset gives a new VM
+                _save_side_chats(aid, 0)
             return res
 
     try:
