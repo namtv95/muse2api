@@ -327,6 +327,8 @@ class MuseEngine:
         self._start_lock = threading.Lock()
         self._active_contexts: set[str] = set()
         self._contexts_lock = threading.Lock()
+        self._warm: dict[str, dict] = {}
+        self._warm_lock = threading.Lock()
         self._proxy_relays: set[HTTPProxyRelay] = set()
         self._download_dirs: set[str] = set()
         self.proxy_resolver = None
@@ -454,6 +456,7 @@ class MuseEngine:
     def stop(self):
         with self._start_lock:
             self._close_page()
+            self.drop_warm_pages()
             if self.browser:
                 with self._contexts_lock:
                     for ctx_id in list(self._active_contexts):
@@ -525,6 +528,89 @@ class MuseEngine:
             with self._contexts_lock:
                 self._download_dirs.discard(directory)
             local.download_dir = None
+
+    # ---------------- warm pages: one parked page per account between chat requests ----------------
+    # A new browser context per request loads muse.ai from nothing: 2.6 s alone, 30-35 s when 6 accounts load at
+    # once (measured 2026-11-30). The page keeps its own context, so its cookies stay that account's; the store's
+    # cookies are never applied over a live page: a page is reused only while the store still holds the cookies it
+    # had when parked (a renewal, keepalive or import changes them -> the page is closed and a new one opened).
+    _PAGE_FIELDS = ("page", "current_context_id", "current_acc_id", "proxy_relay", "proxy_config",
+                    "download_dir")
+
+    def _warm_state(self):
+        if getattr(self, "_warm", None) is None:
+            self._warm = {}
+        if getattr(self, "_warm_lock", None) is None:
+            self._warm_lock = threading.Lock()
+        return self._warm, self._warm_lock
+
+    def _take_fields(self) -> dict:
+        local = self._ensure_local()
+        got = {f: getattr(local, f, None) for f in self._PAGE_FIELDS}
+        for f in self._PAGE_FIELDS:
+            setattr(local, f, None)
+        return got
+
+    def _put_fields(self, fields: dict) -> None:
+        local = self._ensure_local()
+        for f in self._PAGE_FIELDS:
+            setattr(local, f, fields.get(f))
+
+    def _dispose_entry(self, entry: dict) -> None:
+        """Close a parked page and its context from this thread, keeping this thread's own page."""
+        mine = self._take_fields()
+        try:
+            self._put_fields(entry)
+            self._close_page()
+        finally:
+            self._put_fields(mine)
+
+    def park_page(self, account_id: str | None, cookies: dict | None) -> bool:
+        """Keep this thread's page for the account's next chat instead of closing it (one per account)."""
+        if not (getattr(self.cfg, "warm_pages", True) and account_id and self.page is not None
+                and self.current_acc_id == account_id and cookies):
+            self._close_page()
+            return False
+        entry = self._take_fields()
+        entry["cookies"] = dict(cookies)
+        entry["parked_at"] = time.time()
+        warm, lock = self._warm_state()
+        idle = getattr(self.cfg, "warm_idle", 900)
+        with lock:
+            old = [warm.pop(account_id)] if account_id in warm else []
+            old += [warm.pop(a) for a, e in list(warm.items()) if time.time() - e["parked_at"] > idle]
+            warm[account_id] = entry
+        for e in old:
+            self._dispose_entry(e)
+        return True
+
+    def adopt_page(self, account_id: str | None, cookies: dict | None) -> bool:
+        """Take the account's parked page into this thread when the store's cookies are still the ones it had
+        when parked and it has not idled past warm_idle; a stale one is closed. True: the page was taken."""
+        if not account_id or self.page is not None:
+            return False
+        warm, lock = self._warm_state()
+        with lock:
+            entry = warm.pop(account_id, None)
+        if entry is None:
+            return False
+        fresh = (entry.get("cookies") == dict(cookies or {})
+                 and time.time() - entry["parked_at"] <= getattr(self.cfg, "warm_idle", 900))
+        if not fresh:
+            self._dispose_entry(entry)
+            return False
+        self._put_fields(entry)
+        return True
+
+    def drop_warm_pages(self, account_id: str | None = None) -> int:
+        """Close the parked pages (of one account, or all)."""
+        warm, lock = self._warm_state()
+        with lock:
+            ids = [account_id] if account_id else list(warm)
+            entries = [warm.pop(a) for a in ids if a in warm]
+        for e in entries:
+            self._dispose_entry(e)
+        return len(entries)
 
     def _open_page(self, proxy: dict | None = None):
         """Create an isolated account context; never fall back to shared cookies."""

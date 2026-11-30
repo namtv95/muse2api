@@ -504,6 +504,8 @@ def safe_chat_stream(cookies: dict, prompt: str, expires: dict | None,
                     if stop_event.is_set():
                         return
                     engine.start()
+                    if cur_id and attempt == 0:
+                        engine.adopt_page(cur_id, cur_cookies)
                     for chunk in engine.chat_stream(
                         cur_cookies, prompt, cur_exp, timeout,
                         account_id=cur_id, stop_event=stop_event
@@ -515,6 +517,8 @@ def safe_chat_stream(cookies: dict, prompt: str, expires: dict | None,
                     if cur_id:
                         store.mark(cur_id, True, "")
                         _sync_cookies(cur_id)
+                        if not stop_event.is_set():
+                            engine.park_page(cur_id, (store.get_account(cur_id) or {}).get("cookies"))
                     return
                 except MuseAuthError as exc:
                     last_exc = exc
@@ -2854,6 +2858,8 @@ def _warmup_browser_sync():
         refreshed = _renew_and_persist(acc["id"], wake_vm=True, force=False) or acc
         engine.start()
         engine.ensure_page(refreshed["cookies"], refreshed.get("cookies_exp"), account_id=acc["id"])
+        _sync_cookies(acc["id"])
+        engine.park_page(acc["id"], (store.get_account(acc["id"]) or {}).get("cookies"))
         log.info("【浏览器预热】账号 %s (%s) 热备标签页与 WebSocket 已就绪", acc.get("label"), acc["id"])
     except Exception as exc:  # noqa: BLE001
         log.warning("【浏览器预热】预热异常: %s", exc)

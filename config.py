@@ -111,6 +111,11 @@ class Config:
     delete_chat: bool = field(default_factory=lambda: _env("MUSE2API_DELETE_CHAT", "1").strip().lower()
                               not in ("0", "false", "no", "off"))
     max_concurrency: int = field(default_factory=lambda: max(1, int(_env("MUSE2API_CONCURRENCY", "8"))))
+    # keep each account's chat page open between text requests (MUSE2API_WARM_PAGES=0: a new browser context per
+    # request, as before); a parked page idle longer than MUSE2API_WARM_IDLE seconds is closed, not reused
+    warm_pages: bool = field(default_factory=lambda: _env("MUSE2API_WARM_PAGES", "1").strip().lower()
+                             not in ("0", "false", "no", "off"))
+    warm_idle: int = field(default_factory=lambda: max(0, int(_env("MUSE2API_WARM_IDLE", "900"))))
 
     # 参考图输入默认只允许调用方直接提供数据和公网 URL。
     # 仅可信单用户部署可显式设为 1 恢复服务器本地文件或私网抓取。
