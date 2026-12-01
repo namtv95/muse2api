@@ -490,7 +490,14 @@ def safe_chat_stream(cookies: dict, prompt: str, expires: dict | None,
                     cur_exp = alt.get("cookies_exp")
                     log.info("【对话自动切号】切换到备用账号 %s (%s) 重试...", alt.get("label"), cur_id)
                 elif cur_id:
-                    ACCOUNT_POOL.acquire(account_id=cur_id, timeout=timeout)
+                    # The caller's pick is only a preference: when that account is busy, lease any free one
+                    # instead of queueing behind it while others idle (a round-robin pick waited ~20% longer
+                    # under 6 parallel requests on 6 accounts).
+                    acc = ACCOUNT_POOL.acquire(preferred_id=cur_id, rotate=False, timeout=timeout)
+                    if acc["id"] != cur_id:
+                        cur_id = acc["id"]
+                        cur_cookies = acc["cookies"]
+                        cur_exp = acc.get("cookies_exp")
                     leased_id = cur_id
 
                 yielded = False
