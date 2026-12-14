@@ -73,7 +73,7 @@ def test_the_side_chat_is_deleted_when_the_reply_fails_or_the_client_stops():
         raise m.MuseGenerationError("no first token")
         yield
     e, st = make_engine(cfg)
-    e._stream_reply = fail
+    e._chat_stream_turn = fail
     try:
         "".join(e.chat_stream({}, "p"))
     except m.MuseGenerationError as ex:
