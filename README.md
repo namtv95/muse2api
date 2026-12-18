@@ -38,6 +38,23 @@ Upload one product photo and get talking-head sales videos, story-style ad short
 ---
 
 
+## v1.6.17 升级事项
+
+- **适配 Muse Video 2 / Muse Image 2（Meta 2026-12-16 发布）**：Muse 网页已经换成新一代模型，视频单段 **4–30 秒**（实测 20 秒、30 秒原样出片，720P / 24fps / 原生音画同步），网关时长范围同步放开到 4–30 秒（超出自动收紧到边界）；`/v1/models` 新增官方模型名 `muse-video-2.0` / `muse-image-2.0`（另有 `muse-video-2` / `muse-image-2` 别名），与 `muse-video` / `muse-image` 走同一条网页通道（网页由助手自动路由，没有可切换的旧模型）。
+- **视频六种画幅**：`21:9` / `16:9` / `4:3` / `1:1` / `3:4` / `9:16` 都会写进生成指令。以前只认 `9:16` 与 `16:9`，传 `1:1` 等比例会出横屏；`size` 传 `1280x720` 这类像素尺寸时按最接近的比例处理。
+- **官方素材写法与视频编辑模式**：提示词可直接用 `@Image1` / `@Video1` / `@Audio1` 指代附件（按类型、按上传顺序编号；旧写法 `[图1]` / `[视频1]` 继续可用，附件对照同时列出两种写法）。`/v1/videos` 新增 `video_mode`：`edit` 按要求修改参考视频、**不续拍**（参考视频自动排到第一个附件，解决换人 / 换装后「不认原视频」）；`extend` 接着参考视频结尾往下拍。**只需更新服务，浏览器扩展（1.0.3）与油猴脚本（1.1.2）无需升级。**
+
+Muse Video 2 / Muse Image 2 support: 4–30 s video durations, official model ids `muse-video-2.0` / `muse-image-2.0`, all six aspect ratios (`21:9` … `9:16`) passed to the prompt, `@Image1` / `@Video1` / `@Audio1` reference tags, and a new `video_mode` (`edit` / `extend`) for `/v1/videos`. Update the service only; extension (`1.0.3`) and userscript (`1.1.2`) are unchanged.
+
+
+## v1.6.16 升级事项
+
+- **滚动 24h 视频额度追踪、自动冷却与任务内无缝换号（#89）**：识别 `muse.ai` 滚动 24 小时视频额度耗尽提示并在 5~10 秒内快速失败（不再傻等 600 秒或误点预约生成）；基于最早出片时间戳智能计算账号视频冷却时长（30 分钟～6 小时阶梯递增，仅限制视频通道，不影响生图与对话），并在同一视频任务内自动换号继续生成；视频选号优先挑选 24h 出片数最少的健康账号，管理台支持查看 `⏳ 冷却` 倒计时、`24h视频` 计数及手动「解除视频冷却」。
+- **管理台登录态校验与镜像同版本提示修复（#87、#88）**：修复公开接口 `/admin/update/check` 返回 200 导致顶栏误报「✓ 已登录」的问题；粘贴保存 API Key 时先通过 `/admin/status` 验真再覆盖，支持回车保存与任意自定义前缀密钥；容器托管部署（`MUSE2API_MANAGED_DEPLOYMENT=1`）在本地与远端版本号一致、仅提交哈希不同时显示「同版本，提交不同」，不再反复弹出升级提醒。**只需更新服务，浏览器扩展（1.0.3）与油猴脚本（1.1.2）无需升级。**
+
+Rolling 24h video quota fast-fail, video-only smart cooldown, lowest-24h-usage scheduling, and intra-task account failover (#89), plus admin API key verification & managed deployment commit-drift notice fixes (#87, #88). Update the service only; extension (`1.0.3`) and userscript (`1.1.2`) are unchanged.
+
+
 ## v1.6.15 升级事项
 
 - **修复视频生成超时与内置通道确认拦截（#81、#82、#86、#79）**：适配 `muse.ai` 2026-12 聊天视频懒加载封面卡片改版（`data-hatch-video-wrapper`），自动打开媒体查看器提取真实 `<video>` 视频流并可靠关闭弹窗；提示词预授权且自动点击「改用内置通道」选项；修复「已按你上传的那张图作为第一帧生成」中文回复在附件延迟挂载前被误判为纯文字拒答的问题。
@@ -79,7 +96,8 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
   - 支持 `url` 直链或 `b64_json` 两种返回格式，内置纯文本拒答秒级快速检测，杜绝队列死锁。
   - 图生图仅返回本次新生成的媒体：排除上传预览与历史附件，下载绑定选中的结果；参考图上传或提示词发送未确认时明确报错，不再静默返回原图。
 - 🎬 **文生视频 / 图生视频（Videos）**
-  - 原生对接 Muse 顶配视频生成模型，可传递 5 秒 / 6 秒 / 8 秒 / 10 秒的时长请求（实际成片时长以 Muse 上游输出为准）及 `9:16` 竖屏 / `16:9` 横屏视频生成。
+  - 原生对接 Muse Video 2（Meta 2026-12-16 发布）：单段 **4–30 秒**、720P / 24fps、原生音画同步，支持 `21:9` / `16:9` / `4:3` / `1:1` / `3:4` / `9:16` 六种画幅；模型名 `muse-video` 或官方名 `muse-video-2.0` 均可。
+  - 支持视频编辑（`video_mode: "edit"`，改参考视频不续拍）与续拍（`video_mode: "extend"`）；提示词可用官方写法 `@Image1` / `@Video1` / `@Audio1` 指代附件。
   - 支持上传单张首帧参考图，或通过 `images` 数组上传多张内容与风格参考图；多图模式以第一张作为主要起始画面。
   - 异步任务架构（`/v1/videos` 创建任务 + `/v1/videos/{task_id}` 状态轮询）。
   - 内置媒体资源服务 `/v1/media/{filename}`，自动持久化存储生成的 MP4 / WebP 资源。
@@ -461,19 +479,23 @@ curl -X POST "http://localhost:18610/v1/images/edits" \
     -H "Content-Type: application/json" \
     -d '{
       "prompt": "金色的枫叶在微风中轻盈飘落，阳光穿透树梢",
-      "duration": 5,
-      "size": "16:9"
+      "duration": 20,
+      "aspect_ratio": "16:9"
     }'
   ```
   返回任务 ID：`{"id": "task_xyz789", "status": "queued"}`
 
-  多图参考视频在同一个请求中使用有序的 `images` 数组；这里支持的是多张图片作为视频参考，不支持上传视频文件作为参考：
+  - `duration`：4–30 秒（Muse Video 2 单段上限 30 秒，超出自动收紧到边界；官方建议约 10 秒质量最好，13–29 秒一条出比拆段效果好）。
+  - `aspect_ratio`（或 `size`）：`21:9` / `16:9` / `4:3` / `1:1` / `3:4` / `9:16`，`1280x720` 这类像素尺寸按最接近的比例处理。
+  - `model`：`muse-video` 或 `muse-video-2.0`（同一条网页通道）。
+
+  多图参考视频在同一个请求中使用有序的 `images` 数组（参考视频 / 音频见下方「参考素材」一节）；提示词里可以用 `@Image1`、`@Image2` 指代第几张图：
   ```bash
   curl -X POST "http://localhost:18610/v1/videos" \
     -H "Authorization: Bearer m2a_your_secret_key" \
     -H "Content-Type: application/json" \
     -d '{
-      "prompt": "让第一张图的主体在第二张图的场景与配色中运动",
+      "prompt": "@Image1 的主体在 @Image2 的场景与配色中运动",
       "images": [
         {"url": "https://example.com/start.png"},
         {"url": "https://example.com/style.png"}
@@ -529,6 +551,19 @@ curl -X POST "http://localhost:18610/v1/images/edits" \
 - 类型取 Data URL / 响应头 / multipart 声明的 MIME；声明为空或 `application/octet-stream` 时按文件头识别。
 - `/v1/images/edits` 的 multipart 可重复提交 `image`、`video`、`audio`、`file` 字段。
 - 视频任务若第一个素材是图片，以它作为主要起始画面；成品绝不会是本次上传的素材本身（按内容哈希排除）。
+- 提示词可用官方写法 `@Image1` / `@Video1` / `@Audio1`（按类型、按上传顺序编号），旧写法 `[图1]` / `[视频1]` / `[音频1]` 同样可用。
+- `/v1/videos` 的 `video_mode`：`edit` = 按要求修改参考视频、不续拍（参考视频自动排到第一个附件）；`extend` = 接着参考视频结尾往下拍；不填时按提示词理解。
+
+```bash
+curl -X POST "http://localhost:18610/v1/videos"   -H "Authorization: Bearer m2a_your_secret_key"   -H "Content-Type: application/json"   -d '{
+    "prompt": "把 @Video1 里跳舞的女人换成 @Image1 里的男孩，动作和场景不变",
+    "videos": [{"url": "https://example.com/dance.mp4"}],
+    "images": [{"url": "https://example.com/boy.jpg"}],
+    "video_mode": "edit",
+    "duration": 5,
+    "aspect_ratio": "9:16"
+  }'
+```
 
 ```bash
 curl -X POST "http://localhost:18610/v1/videos"   -H "Authorization: Bearer m2a_your_secret_key"   -H "Content-Type: application/json"   -d '{
@@ -597,7 +632,7 @@ python3 tools/build_admin.py --check
 
 <p align="center">
   <a href="https://github.com/czg86389-hub/muse2api/graphs/contributors">
-    <img src="web/contributors.svg" width="100%" alt="MUSE2API All 28 Contributors" />
+    <img src="web/contributors.svg" width="100%" alt="MUSE2API All 30 Contributors" />
   </a>
 </p>
 
@@ -627,6 +662,8 @@ python3 tools/build_admin.py --check
 - <img src="https://avatars.githubusercontent.com/u/62228193?s=48&v=4" width="20" height="20" align="absmiddle" alt="@falser101" /> **[@falser101](https://github.com/falser101)** (PR [#86](https://github.com/czg86389-hub/muse2api/pull/86))、**[@EvanYan1024](https://github.com/EvanYan1024)** (PR [#80](https://github.com/czg86389-hub/muse2api/pull/80))、**[@hhui0001](https://github.com/hhui0001)** (PR [#83](https://github.com/czg86389-hub/muse2api/pull/83)) —— 适配 muse.ai 视频懒加载封面卡片查看器取流、弹窗可靠关闭与内置视频通道自动确认点击
 - <img src="https://avatars.githubusercontent.com/u/18278604?s=48&v=4" width="20" height="20" align="absmiddle" alt="@joslynSmall" /> **[@joslynSmall](https://github.com/joslynSmall)** (Issue [#84](https://github.com/czg86389-hub/muse2api/issues/84)) —— 定位并提供 `ensure_page` 弱网单次导航卡住时的两阶段自动重导航方案
 - <img src="https://avatars.githubusercontent.com/u/3941038?s=48&v=4" width="20" height="20" align="absmiddle" alt="@breakplus" /> **[@breakplus](https://github.com/breakplus)** (Issue [#85](https://github.com/czg86389-hub/muse2api/issues/85)) —— 定位并提供助手后台检索/多阶段输出在 5 秒停顿后提前截断 `chat_stream` 的修复方案
+- <img src="https://avatars.githubusercontent.com/u/65352820?s=48&v=4" width="20" height="20" align="absmiddle" alt="@p369349074" /> **[@p369349074](https://github.com/p369349074)** (PR [#87](https://github.com/czg86389-hub/muse2api/pull/87), [#88](https://github.com/czg86389-hub/muse2api/pull/88)) —— 修复镜像托管部署同版本提交差异误报升级、公开更新检查误置登录态及粘贴 API Key 验真交互问题
+- <img src="https://avatars.githubusercontent.com/u/191546630?s=48&v=4" width="20" height="20" align="absmiddle" alt="@laolaoshiren" /> **[@laolaoshiren](https://github.com/laolaoshiren)** (PR [#89](https://github.com/czg86389-hub/muse2api/pull/89)) —— 贡献滚动 24h 视频额度耗尽检测、账号级动态冷却、24h 视频均衡选号与任务内无缝换号机制
 
 欢迎大家提交 PR 与 Issue，共同把项目打磨得更强更好用！
 
